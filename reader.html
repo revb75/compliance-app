@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>ComplianceReader - Document Viewer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';</script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #f5f6fa;
+    }
+    
+    /* HEADER */
+    header {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      padding: 1rem 2rem;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    
+    .header-content {
+      max-width: 1400px;
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    
+    h1 {
+      font-size: 20px;
+      font-weight: 600;
+    }
+    
+    .doc-title {
+      font-size: 14px;
+      opacity: 0.9;
+      margin-top: 4px;
+    }
+    
+    .header-controls {
+      display: flex;
+      gap: 1rem;
+      align-items: center;
+    }
+    
+    .page-info {
+      background: rgba(255,255,255,0.2);
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    
+    button {
+      background: white;
+      color: #667eea;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 14px;
+      transition: all 0.2s;
+    }
+    
+    button:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+    
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none;
+    }
+    
+    /* MAIN CONTENT */
+    .container {
+      max-width: 1400px;
+      margin: 2rem auto;
+      padding: 0 2rem;
+      display: grid;
+      grid-template-columns: 1fr 300px;
+      gap: 2rem;
+    }
+    
+    .reader-panel {
+      background: white;
+      border-radius: 12px;
+      padding: 2rem;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+      min-height: 800px;
+    }
+    
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+    
+    .analytics-card {
+      background: white;
+      border-radius: 12px;
+      padding: 1.5rem;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    
+    .card-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: #666;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 1rem;
+    }
+    
+    .stat {
+      display: flex;
+      justify-content: space-between;
+      padding: 0.75rem 0;
+      border-bottom: 1px solid #f0f0f0;
+    }
+    
+    .stat:last-child {
+      border-bottom: none;
+    }
+    
+    .stat-label {
+      color: #666;
+      font-size: 14px;
+    }
+    
+    .stat-value {
+      font-weight: 600;
+      color: #333;
+      font-size: 14px;
+    }
+    
+    .progress-ring {
+      width: 120px;
+      height: 120px;
+      margin: 1rem auto;
+      position: relative;
+    }
+    
+    .progress-ring svg {
+      transform: rotate(-90deg);
+    }
+    
+    .progress-ring-circle {
+      stroke: #e9ecef;
+      fill: none;
+      stroke-width: 8;
+    }
+    
+    .progress-ring-progress {
+      stroke: #667eea;
+      fill: none;
+      stroke-width: 8;
+      stroke-linecap: round;
+      transition: stroke-dashoffset 0.5s ease;
+    }
+    
+    .progress-percentage {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 24px;
+      font-weight: 700;
+      color: #667eea;
+    }
+    
+    /* PDF CANVAS */
+    #pdf-canvas {
+      width: 100%;
+      max-width: 100%;
+      height: auto;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+      border-radius: 4px;
+    }
+    
+    /* NAVIGATION */
+    .nav-controls {
+      display: flex;
+      gap: 1rem;
+      margin-top: 1.5rem;
+      justify-content: center;
+    }
+    
+    .nav-controls button {
+      flex: 1;
+      max-width: 200px;
+      padding: 12px;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+    }
+    
+    /* LOADER */
+    .loader-overlay {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(255,255,255,0.95);
+      z-index: 1000;
+      align-items: center;
+      justify-content: center;
+    }
+    
+    .loader-overlay.active {
+      display: flex;
+    }
+    
+    .loader-content {
+      text-align: center;
+    }
+    
+    .spinner {
+      border: 6px solid #f3f3f3;
+      border-top: 6px solid #667eea;
+      border-radius: 50%;
+      width: 60px;
+      height: 60px;
+      animation: spin 1s linear infinite;
+      margin: 0 auto 1.5rem;
+    }
+    
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    
+    .loader-text {
+      font-size: 18px;
+      font-weight: 600;
+      color: #333;
+      margin-bottom: 0.5rem;
+    }
+    
+    .loader-subtext {
+      font-size: 14px;
+      color: #666;
+    }
+    
+    @media (max-width: 900px) {
+      .container {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-content">
+      <div>
+        <h1>📋 ComplianceReader</h1>
+        <div class="doc-title" id="docTitle">Loading document...</div>
+        <a href="/" style="color: rgba(255,255,255,0.8); text-decoration: none; font-size: 13px; display: inline-block; margin-top: 4px;">← Home</a>
+      </div>
+      <div class="header-controls">
+        <div class="page-info" id="pageInfo">Page 1 of --</div>
+        <button id="backBtn">← Back to Dashboard</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="reader-panel">
+      <canvas id="pdf-canvas"></canvas>
+      <div class="nav-controls">
+        <button id="prevBtn" disabled>← Previous Page</button>
+        <button id="nextBtn" disabled>Next Page →</button>
+      </div>
+    </div>
+
+    <div class="sidebar">
+      <div class="analytics-card">
+        <div class="card-title">📊 Your Progress</div>
+        <div class="progress-ring">
+          <svg width="120" height="120">
+            <circle class="progress-ring-circle" cx="60" cy="60" r="52"></circle>
+            <circle class="progress-ring-progress" id="progressCircle" cx="60" cy="60" r="52" 
+                    stroke-dasharray="326.73" stroke-dashoffset="326.73"></circle>
+          </svg>
+          <div class="progress-percentage" id="progressPercent">0%</div>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Pages Read</span>
+          <span class="stat-value" id="pagesRead">0 / 0</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Time Spent</span>
+          <span class="stat-value" id="timeSpent">0m 0s</span>
+        </div>
+      </div>
+
+      <div class="analytics-card">
+        <div class="card-title">📈 Session Stats</div>
+        <div class="stat">
+          <span class="stat-label">Current Page</span>
+          <span class="stat-value" id="currentPage">1</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Time on Page</span>
+          <span class="stat-value" id="pageTime">0s</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Session Start</span>
+          <span class="stat-value" id="sessionStart">--</span>
+        </div>
+      </div>
+
+      <div class="analytics-card">
+        <div class="card-title">ℹ️ Document Info</div>
+        <div class="stat">
+          <span class="stat-label">Total Pages</span>
+          <span class="stat-value" id="totalPages">--</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Category</span>
+          <span class="stat-value" id="category">--</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Uploaded</span>
+          <span class="stat-value" id="uploadDate">--</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="loader-overlay" id="loader">
+    <div class="loader-content">
+      <div class="spinner"></div>
+      <div class="loader-text" id="loaderText">Loading document...</div>
+      <div class="loader-subtext" id="loaderSubtext">Please wait</div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+    const SUPA_URL  = 'https://hrxkqvifqawrnpzokome.supabase.co';
+    const SUPA_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhyeGtxdmlmcWF3cm5wem9rb21lIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDcxNzQ0MDIsImV4cCI6MjA2Mjc1MDQwMn0.UZVhGweJEQBxqtrp37G77YmAefQWZYDGzdk1lyj4ua4';
+    const BUCKET = 'documents';
+
+    const supabase = createClient(SUPA_URL, SUPA_ANON);
+    const params = new URLSearchParams(window.location.search);
+    const docSlug = params.get('doc');
+
+    if (!docSlug) {
+      alert('No document specified');
+      window.location.href = '/dashboard.html';
+    }
+
+    // STATE
+    let currentPdf = null;
+    let currentPage = 1;
+    let totalPages = 0;
+    let filemap = null;
+    let userId = null;
+    let sessionStart = null;
+    let pageStartTime = null;
+    let pagesViewed = new Set();
+    let totalTimeSeconds = 0;
+    let pageTimer = null;
+
+    // LOADER
+    const showLoader = (show, text = 'Loading...', subtext = 'Please wait') => {
+      const loader = document.getElementById('loader');
+      if (show) {
+        document.getElementById('loaderText').textContent = text;
+        document.getElementById('loaderSubtext').textContent = subtext;
+        loader.classList.add('active');
+      } else {
+        loader.classList.remove('active');
+      }
+    };
+
+    // INITIALIZE
+    async function init() {
+      showLoader(true, 'Authenticating...', 'Checking your session');
+
+      // Get current user
+      const { data: { user }, error } = await supabase.auth.getUser();
+      if (error || !user) {
+        alert('Please log in first');
+        window.location.href = '/upload.html';
+        return;
+      }
+
+      userId = user.id;
+      sessionStart = new Date();
+      document.getElementById('sessionStart').textContent = sessionStart.toLocaleTimeString();
+
+      // Load document
+      showLoader(true, 'Loading document...', 'Fetching PDF file');
+      
+      try {
+        // Get document metadata
+        const { data: doc, error: docError } = await supabase
+          .from('documents')
+          .select('*')
+          .eq('slug', docSlug)
+          .single();
+
+        if (docError) throw docError;
+
+        document.getElementById('docTitle').textContent = doc.title;
+        document.getElementById('totalPages').textContent = doc.total_pages;
+        document.getElementById('category').textContent = doc.category || 'General';
+        document.getElementById('uploadDate').textContent = new Date(doc.uploaded_at).toLocaleDateString();
+
+        // Load filemap
+        showLoader(true, 'Loading structure...', 'Reading document map');
+        const { data: mapData, error: mapError } = await supabase.storage
+          .from(BUCKET)
+          .download(`${docSlug}/filemap.json`);
+
+        if (!mapError && mapData) {
+          const text = await mapData.text();
+          filemap = JSON.parse(text);
+        }
+
+        // Load PDF
+        showLoader(true, 'Loading PDF...', `Preparing ${doc.total_pages} pages`);
+        const { data: { publicUrl } } = supabase.storage
+          .from(BUCKET)
+          .getPublicUrl(doc.pdf_url.split('/').slice(-2).join('/'));
+
+        const loadingTask = pdfjsLib.getDocument(publicUrl);
+        currentPdf = await loadingTask.promise;
+        totalPages = currentPdf.numPages;
+
+        showLoader(true, 'Rendering...', 'Drawing first page');
+        await renderPage(1);
+
+        showLoader(false);
+        startPageTimer();
+
+      } catch (error) {
+        console.error('Init error:', error);
+        alert('Failed to load document: ' + error.message);
+        showLoader(false);
+      }
+    }
+
+    // RENDER PDF PAGE
+    async function renderPage(pageNum) {
+      const page = await currentPdf.getPage(pageNum);
+      const canvas = document.getElementById('pdf-canvas');
+      const ctx = canvas.getContext('2d');
+
+      const viewport = page.getViewport({ scale: 1.5 });
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+
+      await page.render({
+        canvasContext: ctx,
+        viewport: viewport
+      }).promise;
+
+      currentPage = pageNum;
+      pagesViewed.add(pageNum);
+
+      updateUI();
+      trackPageView(pageNum);
+    }
+
+    // UPDATE UI
+    function updateUI() {
+      document.getElementById('pageInfo').textContent = `Page ${currentPage} of ${totalPages}`;
+      document.getElementById('currentPage').textContent = currentPage;
+      document.getElementById('prevBtn').disabled = currentPage <= 1;
+      document.getElementById('nextBtn').disabled = currentPage >= totalPages;
+
+      const pagesRead = pagesViewed.size;
+      const progress = Math.round((pagesRead / totalPages) * 100);
+      document.getElementById('pagesRead').textContent = `${pagesRead} / ${totalPages}`;
+      document.getElementById('progressPercent').textContent = progress + '%';
+
+      // Update progress ring
+      const circumference = 2 * Math.PI * 52;
+      const offset = circumference - (progress / 100) * circumference;
+      document.getElementById('progressCircle').style.strokeDashoffset = offset;
+    }
+
+    // TRACK PAGE VIEW
+    async function trackPageView(pageNum) {
+      if (!userId) return;
+
+      try {
+        await supabase.from('page_analytics').insert({
+          user_id: userId,
+          document_slug: docSlug,
+          page_number: pageNum,
+          viewed_at: new Date().toISOString()
+        });
+      } catch (e) {
+        console.warn('Analytics tracking failed:', e);
+      }
+    }
+
+    // PAGE TIMER
+    function startPageTimer() {
+      if (pageTimer) clearInterval(pageTimer);
+      
+      pageStartTime = Date.now();
+      let pageSeconds = 0;
+
+      pageTimer = setInterval(() => {
+        pageSeconds++;
+        totalTimeSeconds++;
+
+        document.getElementById('pageTime').textContent = `${pageSeconds}s`;
+        
+        const minutes = Math.floor(totalTimeSeconds / 60);
+        const seconds = totalTimeSeconds % 60;
+        document.getElementById('timeSpent').textContent = `${minutes}m ${seconds}s`;
+      }, 1000);
+    }
+
+    // NAVIGATION
+    document.getElementById('prevBtn').onclick = () => {
+      if (currentPage > 1) {
+        renderPage(currentPage - 1);
+        startPageTimer();
+      }
+    };
+
+    document.getElementById('nextBtn').onclick = () => {
+      if (currentPage < totalPages) {
+        renderPage(currentPage + 1);
+        startPageTimer();
+      }
+    };
+
+    document.getElementById('backBtn').onclick = () => {
+      window.location.href = '/dashboard.html';
+    };
+
+    // KEYBOARD NAVIGATION
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft' && currentPage > 1) {
+        renderPage(currentPage - 1);
+        startPageTimer();
+      } else if (e.key === 'ArrowRight' && currentPage < totalPages) {
+        renderPage(currentPage + 1);
+        startPageTimer();
+      }
+    });
+
+    // START
+    init();
+  </script>
+</body>
+</html>
